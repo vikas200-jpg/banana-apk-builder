@@ -15,6 +15,10 @@ on:
       package_id:
         description: 'Android Package ID'
         required: true
+      version_name:
+        description: 'App Version Name'
+        required: false
+        default: '1.0.0'
       theme_color:
         description: 'Status Bar Hex Color'
         required: false
@@ -23,6 +27,18 @@ on:
         description: 'Splash Mode'
         required: false
         default: 'auto'
+      splash_theme:
+        description: 'Splash Theme'
+        required: false
+        default: 'dark'
+      tagline:
+        description: 'App Tagline'
+        required: false
+        default: ''
+      native_bridge_flags:
+        description: 'Native Bridge Flags JSON'
+        required: false
+        default: '{}'
 
 jobs:
   build:
