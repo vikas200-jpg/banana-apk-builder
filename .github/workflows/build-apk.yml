@@ -265,3 +265,52 @@ jobs:
                           val request = DownloadManager.Request(Uri.parse(url)).apply {
                               setMimeType(mimetype)
                               addRequestHeader("User-Agent", userAgent)
+
+                              setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                              setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, URLUtil.guessFileName(url, contentDisposition, mimetype))
+                          }
+                          val dm = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                          dm.enqueue(request)
+                          Toast.makeText(this, "Downloading file...", Toast.LENGTH_SHORT).show()
+                      } catch (_: Exception) {}
+                  }
+
+                  swipeRefresh.setOnRefreshListener {
+                      webView.reload()
+                  }
+
+                  onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+                      override fun handleOnBackPressed() {
+                          if (webView.canGoBack()) {
+                              webView.goBack()
+                          } else {
+                              finish()
+                          }
+                      }
+                  })
+
+                  webView.loadUrl(targetUrl)
+              }
+          }
+          EOF
+
+      - name: Compile Release APK with Gradle
+        run: gradle assembleRelease --no-daemon
+
+      - name: Sign Release APK
+        run: |
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
+          UNSIGNED_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
+          ALIGNED_APK="app-aligned.apk"
+          SIGNED_APK="banana-app-signed.apk"
+
+          keytool -genkeypair -v -keystore release.keystore -alias banana -keyalg RSA -keysize 2048 -validity 10000 -storepass banana123 -keypass banana123 -dname "CN=BananaAPK, OU=IndieDistroIndia, O=IndieDistroIndia, L=Dehradun, ST=Uttarakhand, C=IN"
+          "$BUILD_TOOLS/zipalign" -v -p 4 "$UNSIGNED_APK" "$ALIGNED_APK"
+          "$BUILD_TOOLS/apksigner" sign --ks release.keystore --ks-pass pass:banana123 --key-pass pass:banana123 --out "$SIGNED_APK" "$ALIGNED_APK"
+
+      - name: Publish Direct Download Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.event.inputs.build_id }}
+          name: ${{ github.event.inputs.app_name }} (${{ github.event.inputs.build_id }})
+          files: banana-app-signed.apk
