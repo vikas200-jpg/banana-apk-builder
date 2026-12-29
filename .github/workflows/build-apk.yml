@@ -72,7 +72,11 @@ jobs:
         run: |
           PKG_PATH=$(echo "$PKG_ID" | tr '.' '/')
           mkdir -p "app/src/main/java/$PKG_PATH" "app/src/main/res/values" "app/src/main/res/mipmap-anydpi-v26" "app/src/main/res/drawable"
-
+          cat << 'EOF' > gradle.properties
+          android.useAndroidX=true
+          android.enableJetifier=true
+          EOF
+          
           cat << 'EOF' > settings.gradle
           pluginManagement {
               repositories {
