@@ -192,9 +192,6 @@ jobs:
           </vector>
           EOF
 
-          # Default vector launcher icon.
-          # A custom PNG, when available, overrides this resource.
-
           cat << 'EOF' > app/src/main/res/mipmap-anydpi/ic_launcher.xml
           <vector xmlns:android="http://schemas.android.com/apk/res/android"
               android:width="108dp"
@@ -212,7 +209,6 @@ jobs:
           cp app/src/main/res/mipmap-anydpi/ic_launcher.xml \
              app/src/main/res/mipmap-anydpi/ic_launcher_round.xml
 
-          # Install custom application icon if supplied.
           ICON_PATH="build-assets/$BUILD_ID/icon.png"
 
           if [ -f "$ICON_PATH" ]; then
@@ -228,8 +224,6 @@ jobs:
           else
               echo "No custom icon found. Using default vector icon."
           fi
-
-          # Android Manifest with native permissions.
 
           cat << 'EOF' > app/src/main/AndroidManifest.xml
           <?xml version="1.0" encoding="utf-8"?>
@@ -283,8 +277,6 @@ jobs:
 
           </manifest>
           EOF
-
-          # Universal Smart Native Bridge MainActivity.
 
           cat << 'EOF' > "app/src/main/java/$PKG_PATH/MainActivity.kt"
           package __PACKAGE_ID__
@@ -389,17 +381,12 @@ jobs:
                       settings.apply {
 
                           javaScriptEnabled = true
-
                           domStorageEnabled = true
-
                           databaseEnabled = true
-
                           allowFileAccess = true
-
                           allowContentAccess = true
 
                           setSupportMultipleWindows(true)
-
                           javaScriptCanOpenWindowsAutomatically = true
 
                           mixedContentMode =
@@ -409,7 +396,6 @@ jobs:
 
                           userAgentString =
                               userAgentString.replace("; wv", "")
-
                       }
 
                       overScrollMode = WebView.OVER_SCROLL_NEVER
@@ -419,7 +405,6 @@ jobs:
                       setOnLongClickListener {
                           true
                       }
-
                   }
 
                   CookieManager.getInstance().apply {
@@ -460,21 +445,17 @@ jobs:
                           }
 
                           return try {
-
                               startActivity(
                                   Intent(
                                       Intent.ACTION_VIEW,
                                       uri
                                   )
                               )
-
                               true
-
                           } catch (_: Exception) {
                               true
                           }
                       }
-
                   }
 
                   webView.webChromeClient = object : WebChromeClient() {
@@ -490,9 +471,6 @@ jobs:
                               resultMsg?.obj as?
                                   WebView.WebViewTransport
                                   ?: return false
-
-                          // Dedicated popup WebView.
-                          // OAuth URLs are redirected into Custom Tabs.
 
                           val popupWebView = WebView(this@MainActivity)
 
@@ -527,11 +505,8 @@ jobs:
                                           )
 
                                       if (isGoogleOAuth) {
-
                                           openCustomTab(uri)
-
                                           view?.destroy()
-
                                           return true
                                       }
 
@@ -539,17 +514,13 @@ jobs:
                                           url.startsWith("http://") ||
                                           url.startsWith("https://")
                                       ) {
-
                                           webView.loadUrl(url)
-
                                           view?.destroy()
-
                                           return true
                                       }
 
                                       return true
                                   }
-
                               }
 
                           transport.webView = popupWebView
@@ -595,7 +566,6 @@ jobs:
                                               mimeTypes
                                           )
                                       }
-
                                   }
 
                               val chooser = Intent.createChooser(
@@ -686,6 +656,7 @@ jobs:
 
                                               else -> false
                                           }
+
                                       }.toTypedArray()
 
                                   if (grantedResources.isNotEmpty()) {
@@ -709,7 +680,6 @@ jobs:
                               )
                           }
                       }
-
                   }
 
                   setupDownloads()
@@ -736,7 +706,6 @@ jobs:
                           "Unable to open authentication page.",
                           Toast.LENGTH_SHORT
                       ).show()
-
                   }
               }
 
@@ -787,7 +756,6 @@ jobs:
                                   setAllowedOverMetered(true)
 
                                   setAllowedOverRoaming(false)
-
                               }
 
                           val downloadManager =
@@ -810,9 +778,7 @@ jobs:
                               "Download could not be started.",
                               Toast.LENGTH_SHORT
                           ).show()
-
                       }
-
                   }
               }
 
@@ -827,7 +793,6 @@ jobs:
                       )
 
                   } catch (_: Exception) {
-                      // Initial connectivity detection remains available.
                   }
               }
 
@@ -864,16 +829,11 @@ jobs:
                           override fun handleOnBackPressed() {
 
                               if (webView.canGoBack()) {
-
                                   webView.goBack()
-
                               } else {
-
                                   finish()
-
                               }
                           }
-
                       }
                   )
               }
@@ -955,13 +915,9 @@ jobs:
                           }.toTypedArray()
 
                       if (grantedResources.isNotEmpty()) {
-
                           request.grant(grantedResources)
-
                       } else {
-
                           request.deny()
-
                       }
 
                       pendingWebPermissionRequest = null
@@ -1000,14 +956,15 @@ jobs:
 
                       webChromeClient = null
 
-                      webViewClient = null
+                      // FIX: WebViewClient is non-null in Kotlin.
+                      // Assign a valid WebViewClient instead of null.
+                      webViewClient = WebViewClient()
 
                       destroy()
                   }
 
                   super.onDestroy()
               }
-
           }
           EOF
 
@@ -1042,7 +999,6 @@ jobs:
           path.write_text(source)
           PY
 
-          # ProGuard configuration.
           cat << 'EOF' > app/proguard-rules.pro
           -keepattributes *Annotation*
           -keepclassmembers class * {
@@ -1061,7 +1017,9 @@ jobs:
           SIGNED_APK="banana-app-signed.apk"
 
           keytool -genkeypair -v -keystore release.keystore -alias banana -keyalg RSA -keysize 2048 -validity 10000 -storepass banana123 -keypass banana123 -dname "CN=BananaAPK, OU=IndieDistroIndia, O=IndieDistroIndia, L=Dehradun, ST=Uttarakhand, C=IN"
+
           "$BUILD_TOOLS/zipalign" -v -p 4 "$UNSIGNED_APK" "$ALIGNED_APK"
+
           "$BUILD_TOOLS/apksigner" sign --ks release.keystore --ks-pass pass:banana123 --key-pass pass:banana123 --out "$SIGNED_APK" "$ALIGNED_APK"
 
       - name: Publish Direct Download Release
