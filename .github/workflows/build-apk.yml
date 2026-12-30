@@ -44,10 +44,14 @@ jobs:
   build:
     name: Compile & Sign Android APK
     runs-on: ubuntu-latest
+
     permissions:
       contents: write
 
     steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -61,22 +65,42 @@ jobs:
 
       - name: Install Android SDK 34 & Build-Tools
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platform-tools" \
+            "platforms;android-34" \
+            "build-tools;34.0.0"
 
-      - name: Generate Self-Contained Native Bridge Android Project
+      - name: Generate Self-Contained Universal Smart Native Bridge Android Project
         env:
           APP_URL: ${{ github.event.inputs.website_url }}
           APP_NAME: ${{ github.event.inputs.app_name }}
           PKG_ID: ${{ github.event.inputs.package_id }}
+          VERSION_NAME: ${{ github.event.inputs.version_name }}
           THEME_COLOR: ${{ github.event.inputs.theme_color }}
+          BUILD_ID: ${{ github.event.inputs.build_id }}
+          SPLASH_MODE: ${{ github.event.inputs.splash_mode }}
+          SPLASH_THEME: ${{ github.event.inputs.splash_theme }}
+          TAGLINE: ${{ github.event.inputs.tagline }}
+          NATIVE_BRIDGE_FLAGS: ${{ github.event.inputs.native_bridge_flags }}
+
         run: |
+          set -e
+
           PKG_PATH=$(echo "$PKG_ID" | tr '.' '/')
-          mkdir -p "app/src/main/java/$PKG_PATH" "app/src/main/res/values" "app/src/main/res/mipmap-anydpi-v26" "app/src/main/res/drawable"
+
+          mkdir -p \
+            "app/src/main/java/$PKG_PATH" \
+            "app/src/main/res/values" \
+            "app/src/main/res/drawable" \
+            "app/src/main/res/mipmap-anydpi" \
+            "app/src/main/res/mipmap-xxxhdpi"
+
           cat << 'EOF' > gradle.properties
           android.useAndroidX=true
           android.enableJetifier=true
+          org.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8
           EOF
-          
+
           cat << 'EOF' > settings.gradle
           pluginManagement {
               repositories {
@@ -85,6 +109,7 @@ jobs:
                   gradlePluginPortal()
               }
           }
+
           dependencyResolutionManagement {
               repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
               repositories {
@@ -92,6 +117,7 @@ jobs:
                   mavenCentral()
               }
           }
+
           rootProject.name = "BananaAPKApp"
           include ':app'
           EOF
@@ -108,34 +134,41 @@ jobs:
               id 'com.android.application'
               id 'org.jetbrains.kotlin.android'
           }
+
           android {
               namespace '$PKG_ID'
               compileSdk 34
+
               defaultConfig {
                   applicationId "$PKG_ID"
                   minSdk 24
                   targetSdk 34
                   versionCode 1
-                  versionName "1.0.0"
+                  versionName "$VERSION_NAME"
               }
+
               buildTypes {
                   release {
                       minifyEnabled false
                       proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
                   }
               }
+
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_17
                   targetCompatibility JavaVersion.VERSION_17
               }
+
               kotlinOptions {
                   jvmTarget = '17'
               }
           }
+
           dependencies {
               implementation 'androidx.core:core-ktx:1.12.0'
               implementation 'androidx.appcompat:appcompat:1.6.1'
-              implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
+              implementation 'androidx.browser:browser:1.8.0'
+              implementation 'androidx.activity:activity-ktx:1.8.2'
           }
           EOF
 
@@ -144,31 +177,86 @@ jobs:
               <string name="app_name">$APP_NAME</string>
           </resources>
           EOF
+
           cat << 'EOF' > app/src/main/res/drawable/ic_launcher_foreground.xml
           <vector xmlns:android="http://schemas.android.com/apk/res/android"
               android:width="108dp"
               android:height="108dp"
               android:viewportWidth="108"
               android:viewportHeight="108">
-              <path android:fillColor="#FACC15" android:pathData="M54,28A26,26 0 1,0 80,54A26,26 0 0,0 54,28ZM48,42L66,54L48,66Z"/>
+
+              <path
+                  android:fillColor="#FACC15"
+                  android:pathData="M54,28A26,26 0 1,0 80,54A26,26 0 0,0 54,28ZM48,42L66,54L48,66Z"/>
+
           </vector>
           EOF
 
-          cat << 'EOF' > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-              <background android:drawable="@android:color/black"/>
-              <foreground android:drawable="@drawable/ic_launcher_foreground"/>
-          </adaptive-icon>
+          # Default vector launcher icon.
+          # A custom PNG, when available, overrides this resource.
+
+          cat << 'EOF' > app/src/main/res/mipmap-anydpi/ic_launcher.xml
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
+
+              <path
+                  android:fillColor="#FACC15"
+                  android:pathData="M54,28A26,26 0 1,0 80,54A26,26 0 0,0 54,28ZM48,42L66,54L48,66Z"/>
+
+          </vector>
           EOF
 
-          cp app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
+          cp app/src/main/res/mipmap-anydpi/ic_launcher.xml \
+             app/src/main/res/mipmap-anydpi/ic_launcher_round.xml
+
+          # Install custom application icon if supplied.
+          ICON_PATH="build-assets/$BUILD_ID/icon.png"
+
+          if [ -f "$ICON_PATH" ]; then
+              echo "Custom application icon found."
+
+              cp "$ICON_PATH" \
+                 app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+
+              cp "$ICON_PATH" \
+                 app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png
+
+              echo "Custom launcher icons installed."
+          else
+              echo "No custom icon found. Using default vector icon."
+          fi
+
+          # Android Manifest with native permissions.
 
           cat << 'EOF' > app/src/main/AndroidManifest.xml
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
               <uses-permission android:name="android.permission.INTERNET" />
               <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+              <uses-permission android:name="android.permission.CAMERA" />
+              <uses-permission android:name="android.permission.RECORD_AUDIO" />
+              <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+
+              <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+              <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+
+              <uses-permission
+                  android:name="android.permission.READ_EXTERNAL_STORAGE"
+                  android:maxSdkVersion="32" />
+
+              <uses-feature
+                  android:name="android.hardware.camera"
+                  android:required="false" />
+
+              <uses-feature
+                  android:name="android.hardware.microphone"
+                  android:required="false" />
+
               <application
                   android:allowBackup="true"
                   android:icon="@mipmap/ic_launcher"
@@ -177,124 +265,788 @@ jobs:
                   android:supportsRtl="true"
                   android:usesCleartextTraffic="true"
                   android:theme="@style/Theme.AppCompat.Light.NoActionBar">
+
                   <activity
                       android:name=".MainActivity"
                       android:exported="true"
-                      android:configChanges="orientation|screenSize|keyboardHidden">
+                      android:configChanges="orientation|screenSize|keyboardHidden"
+                      android:windowSoftInputMode="adjustResize">
+
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN" />
                           <category android:name="android.intent.category.LAUNCHER" />
                       </intent-filter>
+
                   </activity>
+
               </application>
+
           </manifest>
           EOF
 
-          cat << EOF > "app/src/main/java/$PKG_PATH/MainActivity.kt"
-          package $PKG_ID
+          # Universal Smart Native Bridge MainActivity.
 
+          cat << 'EOF' > "app/src/main/java/$PKG_PATH/MainActivity.kt"
+          package __PACKAGE_ID__
+
+          import android.Manifest
           import android.annotation.SuppressLint
           import android.app.DownloadManager
           import android.content.Context
           import android.content.Intent
+          import android.content.pm.PackageManager
           import android.graphics.Color
+          import android.net.ConnectivityManager
+          import android.net.Network
+          import android.net.NetworkCapabilities
           import android.net.Uri
           import android.os.Bundle
           import android.os.Environment
-          import android.os.Message
-          import android.webkit.*
+          import android.webkit.CookieManager
+          import android.webkit.PermissionRequest
+          import android.webkit.ValueCallback
+          import android.webkit.WebChromeClient
+          import android.webkit.WebResourceRequest
+          import android.webkit.WebSettings
+          import android.webkit.WebView
+          import android.webkit.WebViewClient
           import android.widget.Toast
           import androidx.activity.OnBackPressedCallback
           import androidx.appcompat.app.AppCompatActivity
-          import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+          import androidx.browser.customtabs.CustomTabsIntent
+          import androidx.core.content.ContextCompat
 
           class MainActivity : AppCompatActivity() {
+
               private lateinit var webView: WebView
-              private lateinit var swipeRefresh: SwipeRefreshLayout
-              private val targetUrl = "$APP_URL"
+
+              private lateinit var connectivityManager: ConnectivityManager
+
+              private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
+
+              private var pendingWebPermissionRequest: PermissionRequest? = null
+
+              private var pendingWebResources: Array<String> = emptyArray()
+
+              private val fileChooserRequestCode = 1001
+
+              private val webPermissionRequestCode = 1002
+
+              private val targetUrl = "__APP_URL__"
+
+              private val networkCallback =
+                  object : ConnectivityManager.NetworkCallback() {
+
+                      override fun onAvailable(network: Network) {
+                          runOnUiThread {
+                              updateWebViewCacheMode()
+                          }
+                      }
+
+                      override fun onLost(network: Network) {
+                          runOnUiThread {
+                              updateWebViewCacheMode()
+                          }
+                      }
+                  }
 
               @SuppressLint("SetJavaScriptEnabled")
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
+
                   try {
-                      window.statusBarColor = Color.parseColor("$THEME_COLOR")
-                  } catch (_: Exception) {}
+                      window.statusBarColor = Color.parseColor("__THEME_COLOR__")
+                  } catch (_: Exception) {
+                      window.statusBarColor = Color.rgb(15, 23, 42)
+                  }
 
-                  swipeRefresh = SwipeRefreshLayout(this)
+                  connectivityManager =
+                      getSystemService(Context.CONNECTIVITY_SERVICE)
+                          as ConnectivityManager
+
                   webView = WebView(this)
-                  swipeRefresh.addView(webView)
-                  setContentView(swipeRefresh)
 
-                  webView.settings.apply {
-                      javaScriptEnabled = true
-                      domStorageEnabled = true
-          databaseEnabled = true
-                      allowFileAccess = true
-                      setSupportMultipleWindows(true)
-                      javaScriptCanOpenWindowsAutomatically = true
-                      mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                      userAgentString = userAgentString.replace("; wv", "")
+                  setContentView(webView)
+
+                  setupWebView()
+
+                  setupNetworkMonitoring()
+
+                  setupBackNavigation()
+
+                  if (savedInstanceState != null) {
+                      webView.restoreState(savedInstanceState)
+                  } else {
+                      webView.loadUrl(targetUrl)
+                  }
+              }
+
+              @SuppressLint("SetJavaScriptEnabled")
+              private fun setupWebView() {
+
+                  webView.apply {
+
+                      settings.apply {
+
+                          javaScriptEnabled = true
+
+                          domStorageEnabled = true
+
+                          databaseEnabled = true
+
+                          allowFileAccess = true
+
+                          allowContentAccess = true
+
+                          setSupportMultipleWindows(true)
+
+                          javaScriptCanOpenWindowsAutomatically = true
+
+                          mixedContentMode =
+                              WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+
+                          cacheMode = WebSettings.LOAD_DEFAULT
+
+                          userAgentString =
+                              userAgentString.replace("; wv", "")
+
+                      }
+
+                      overScrollMode = WebView.OVER_SCROLL_NEVER
+
+                      isLongClickable = false
+
+                      setOnLongClickListener {
+                          true
+                      }
+
+                  }
+
+                  CookieManager.getInstance().apply {
+                      setAcceptCookie(true)
+                      setAcceptThirdPartyCookies(webView, true)
                   }
 
                   webView.webViewClient = object : WebViewClient() {
-                      override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                          val url = request?.url?.toString() ?: return false
-                          if (url.startsWith("http://") || url.startsWith("https://")) {
+
+                      override fun shouldOverrideUrlLoading(
+                          view: WebView?,
+                          request: WebResourceRequest?
+                      ): Boolean {
+
+                          val uri = request?.url ?: return false
+
+                          val url = uri.toString()
+
+                          val host = uri.host ?: ""
+
+                          val isGoogleOAuth =
+                              host.equals(
+                                  "accounts.google.com",
+                                  ignoreCase = true
+                              ) ||
+                              url.contains("/__/auth/", ignoreCase = true)
+
+                          if (isGoogleOAuth) {
+                              openCustomTab(uri)
+                              return true
+                          }
+
+                          if (
+                              url.startsWith("http://") ||
+                              url.startsWith("https://")
+                          ) {
                               return false
                           }
+
                           return try {
-                              startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+
+                              startActivity(
+                                  Intent(
+                                      Intent.ACTION_VIEW,
+                                      uri
+                                  )
+                              )
+
                               true
+
                           } catch (_: Exception) {
                               true
                           }
                       }
 
-                      override fun onPageFinished(view: WebView?, url: String?) {
-                          swipeRefresh.isRefreshing = false
-                      }
                   }
 
                   webView.webChromeClient = object : WebChromeClient() {
-                      override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message?): Boolean {
-                          val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
-                          transport.webView = webView
+
+                      override fun onCreateWindow(
+                          view: WebView?,
+                          isDialog: Boolean,
+                          isUserGesture: Boolean,
+                          resultMsg: android.os.Message?
+                      ): Boolean {
+
+                          val transport =
+                              resultMsg?.obj as?
+                                  WebView.WebViewTransport
+                                  ?: return false
+
+                          // Dedicated popup WebView.
+                          // OAuth URLs are redirected into Custom Tabs.
+
+                          val popupWebView = WebView(this@MainActivity)
+
+                          popupWebView.settings.apply {
+                              javaScriptEnabled = true
+                              domStorageEnabled = true
+                          }
+
+                          popupWebView.webViewClient =
+                              object : WebViewClient() {
+
+                                  override fun shouldOverrideUrlLoading(
+                                      view: WebView?,
+                                      request: WebResourceRequest?
+                                  ): Boolean {
+
+                                      val uri =
+                                          request?.url ?: return false
+
+                                      val url = uri.toString()
+
+                                      val host = uri.host ?: ""
+
+                                      val isGoogleOAuth =
+                                          host.equals(
+                                              "accounts.google.com",
+                                              ignoreCase = true
+                                          ) ||
+                                          url.contains(
+                                              "/__/auth/",
+                                              ignoreCase = true
+                                          )
+
+                                      if (isGoogleOAuth) {
+
+                                          openCustomTab(uri)
+
+                                          view?.destroy()
+
+                                          return true
+                                      }
+
+                                      if (
+                                          url.startsWith("http://") ||
+                                          url.startsWith("https://")
+                                      ) {
+
+                                          webView.loadUrl(url)
+
+                                          view?.destroy()
+
+                                          return true
+                                      }
+
+                                      return true
+                                  }
+
+                              }
+
+                          transport.webView = popupWebView
+
                           resultMsg.sendToTarget()
+
                           return true
                       }
-                  }
 
-                  webView.setDownloadListener { url, userAgent, contentDisposition, mimetype, _ ->
-                      try {
-                          val request = DownloadManager.Request(Uri.parse(url)).apply {
-                              setMimeType(mimetype)
-                              addRequestHeader("User-Agent", userAgent)
+                      override fun onShowFileChooser(
+                          webView: WebView?,
+                          filePathCallback: ValueCallback<Array<Uri>>?,
+                          fileChooserParams: FileChooserParams?
+                      ): Boolean {
 
-                              setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                              setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, URLUtil.guessFileName(url, contentDisposition, mimetype))
-                          }
-                          val dm = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-                          dm.enqueue(request)
-                          Toast.makeText(this, "Downloading file...", Toast.LENGTH_SHORT).show()
-                      } catch (_: Exception) {}
-                  }
+                          fileChooserCallback?.onReceiveValue(null)
 
-                  swipeRefresh.setOnRefreshListener {
-                      webView.reload()
-                  }
+                          fileChooserCallback = filePathCallback
 
-                  onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-                      override fun handleOnBackPressed() {
-                          if (webView.canGoBack()) {
-                              webView.goBack()
-                          } else {
-                              finish()
+                          return try {
+
+                              val intent =
+                                  Intent(Intent.ACTION_GET_CONTENT).apply {
+
+                                      addCategory(Intent.CATEGORY_OPENABLE)
+
+                                      type = "*/*"
+
+                                      putExtra(
+                                          Intent.EXTRA_ALLOW_MULTIPLE,
+                                          fileChooserParams?.mode ==
+                                              FileChooserParams.MODE_OPEN_MULTIPLE
+                                      )
+
+                                      val mimeTypes =
+                                          fileChooserParams?.acceptTypes
+                                              ?.filter { it.isNotBlank() }
+                                              ?.toTypedArray()
+
+                                      if (!mimeTypes.isNullOrEmpty()) {
+                                          putExtra(
+                                              Intent.EXTRA_MIME_TYPES,
+                                              mimeTypes
+                                          )
+                                      }
+
+                                  }
+
+                              val chooser = Intent.createChooser(
+                                  intent,
+                                  "Select File"
+                              )
+
+                              startActivityForResult(
+                                  chooser,
+                                  fileChooserRequestCode
+                              )
+
+                              true
+
+                          } catch (_: Exception) {
+
+                              fileChooserCallback?.onReceiveValue(null)
+
+                              fileChooserCallback = null
+
+                              false
                           }
                       }
-                  })
 
-                  webView.loadUrl(targetUrl)
+                      override fun onPermissionRequest(
+                          request: PermissionRequest?
+                      ) {
+
+                          request ?: return
+
+                          runOnUiThread {
+
+                              val requiredPermissions =
+                                  mutableListOf<String>()
+
+                              val requestedResources =
+                                  request.resources
+
+                              if (
+                                  PermissionRequest.RESOURCE_VIDEO_CAPTURE
+                                      in requestedResources
+                              ) {
+                                  requiredPermissions.add(
+                                      Manifest.permission.CAMERA
+                                  )
+                              }
+
+                              if (
+                                  PermissionRequest.RESOURCE_AUDIO_CAPTURE
+                                      in requestedResources
+                              ) {
+                                  requiredPermissions.add(
+                                      Manifest.permission.RECORD_AUDIO
+                                  )
+                              }
+
+                              if (requiredPermissions.isEmpty()) {
+                                  request.deny()
+                                  return@runOnUiThread
+                              }
+
+                              val missingPermissions =
+                                  requiredPermissions.filter {
+                                      ContextCompat.checkSelfPermission(
+                                          this@MainActivity,
+                                          it
+                                      ) != PackageManager.PERMISSION_GRANTED
+                                  }
+
+                              if (missingPermissions.isEmpty()) {
+
+                                  val grantedResources =
+                                      requestedResources.filter { resource ->
+
+                                          when (resource) {
+
+                                              PermissionRequest.RESOURCE_VIDEO_CAPTURE ->
+                                                  ContextCompat.checkSelfPermission(
+                                                      this@MainActivity,
+                                                      Manifest.permission.CAMERA
+                                                  ) == PackageManager.PERMISSION_GRANTED
+
+                                              PermissionRequest.RESOURCE_AUDIO_CAPTURE ->
+                                                  ContextCompat.checkSelfPermission(
+                                                      this@MainActivity,
+                                                      Manifest.permission.RECORD_AUDIO
+                                                  ) == PackageManager.PERMISSION_GRANTED
+
+                                              else -> false
+                                          }
+                                      }.toTypedArray()
+
+                                  if (grantedResources.isNotEmpty()) {
+                                      request.grant(grantedResources)
+                                  } else {
+                                      request.deny()
+                                  }
+
+                                  return@runOnUiThread
+                              }
+
+                              pendingWebPermissionRequest?.deny()
+
+                              pendingWebPermissionRequest = request
+
+                              pendingWebResources = requestedResources
+
+                              requestPermissions(
+                                  missingPermissions.toTypedArray(),
+                                  webPermissionRequestCode
+                              )
+                          }
+                      }
+
+                  }
+
+                  setupDownloads()
               }
+
+              private fun openCustomTab(uri: Uri) {
+
+                  try {
+
+                      val customTabsIntent =
+                          CustomTabsIntent.Builder()
+                              .setShowTitle(true)
+                              .build()
+
+                      customTabsIntent.launchUrl(
+                          this,
+                          uri
+                      )
+
+                  } catch (_: Exception) {
+
+                      Toast.makeText(
+                          this,
+                          "Unable to open authentication page.",
+                          Toast.LENGTH_SHORT
+                      ).show()
+
+                  }
+              }
+
+              private fun setupDownloads() {
+
+                  webView.setDownloadListener {
+                      url,
+                      userAgent,
+                      contentDisposition,
+                      mimetype,
+                      _ ->
+
+                      try {
+
+                          val request =
+                              DownloadManager.Request(Uri.parse(url)).apply {
+
+                                  setMimeType(mimetype)
+
+                                  addRequestHeader(
+                                      "User-Agent",
+                                      userAgent
+                                  )
+
+                                  CookieManager.getInstance()
+                                      .getCookie(url)
+                                      ?.let { cookie ->
+                                          addRequestHeader(
+                                              "Cookie",
+                                              cookie
+                                          )
+                                      }
+
+                                  setNotificationVisibility(
+                                      DownloadManager.Request
+                                          .VISIBILITY_VISIBLE_NOTIFY_COMPLETED
+                                  )
+
+                                  setDestinationInExternalPublicDir(
+                                      Environment.DIRECTORY_DOWNLOADS,
+                                      android.webkit.URLUtil.guessFileName(
+                                          url,
+                                          contentDisposition,
+                                          mimetype
+                                      )
+                                  )
+
+                                  setAllowedOverMetered(true)
+
+                                  setAllowedOverRoaming(false)
+
+                              }
+
+                          val downloadManager =
+                              getSystemService(
+                                  Context.DOWNLOAD_SERVICE
+                              ) as DownloadManager
+
+                          downloadManager.enqueue(request)
+
+                          Toast.makeText(
+                              this,
+                              "Downloading file...",
+                              Toast.LENGTH_SHORT
+                          ).show()
+
+                      } catch (_: Exception) {
+
+                          Toast.makeText(
+                              this,
+                              "Download could not be started.",
+                              Toast.LENGTH_SHORT
+                          ).show()
+
+                      }
+
+                  }
+              }
+
+              private fun setupNetworkMonitoring() {
+
+                  updateWebViewCacheMode()
+
+                  try {
+
+                      connectivityManager.registerDefaultNetworkCallback(
+                          networkCallback
+                      )
+
+                  } catch (_: Exception) {
+                      // Initial connectivity detection remains available.
+                  }
+              }
+
+              private fun updateWebViewCacheMode() {
+
+                  val network =
+                      connectivityManager.activeNetwork
+
+                  val capabilities =
+                      connectivityManager.getNetworkCapabilities(network)
+
+                  val isOnline =
+                      capabilities?.hasCapability(
+                          NetworkCapabilities.NET_CAPABILITY_INTERNET
+                      ) == true &&
+                      capabilities.hasCapability(
+                          NetworkCapabilities.NET_CAPABILITY_VALIDATED
+                      )
+
+                  webView.settings.cacheMode =
+                      if (isOnline) {
+                          WebSettings.LOAD_DEFAULT
+                      } else {
+                          WebSettings.LOAD_CACHE_ELSE_NETWORK
+                      }
+              }
+
+              private fun setupBackNavigation() {
+
+                  onBackPressedDispatcher.addCallback(
+                      this,
+                      object : OnBackPressedCallback(true) {
+
+                          override fun handleOnBackPressed() {
+
+                              if (webView.canGoBack()) {
+
+                                  webView.goBack()
+
+                              } else {
+
+                                  finish()
+
+                              }
+                          }
+
+                      }
+                  )
+              }
+
+              override fun onActivityResult(
+                  requestCode: Int,
+                  resultCode: Int,
+                  data: Intent?
+              ) {
+
+                  super.onActivityResult(
+                      requestCode,
+                      resultCode,
+                      data
+                  )
+
+                  if (requestCode == fileChooserRequestCode) {
+
+                      val results =
+                          if (resultCode == RESULT_OK) {
+
+                              WebChromeClient.FileChooserParams.parseResult(
+                                  resultCode,
+                                  data
+                              )
+
+                          } else {
+                              null
+                          }
+
+                      fileChooserCallback?.onReceiveValue(results)
+
+                      fileChooserCallback = null
+                  }
+              }
+
+              @Deprecated("Deprecated in Android API; retained for WebView permission compatibility.")
+              override fun onRequestPermissionsResult(
+                  requestCode: Int,
+                  permissions: Array<out String>,
+                  grantResults: IntArray
+              ) {
+
+                  super.onRequestPermissionsResult(
+                      requestCode,
+                      permissions,
+                      grantResults
+                  )
+
+                  if (requestCode == webPermissionRequestCode) {
+
+                      val request =
+                          pendingWebPermissionRequest
+
+                      if (request == null) {
+                          return
+                      }
+
+                      val grantedResources =
+                          pendingWebResources.filter { resource ->
+
+                              when (resource) {
+
+                                  PermissionRequest.RESOURCE_VIDEO_CAPTURE ->
+                                      ContextCompat.checkSelfPermission(
+                                          this,
+                                          Manifest.permission.CAMERA
+                                      ) == PackageManager.PERMISSION_GRANTED
+
+                                  PermissionRequest.RESOURCE_AUDIO_CAPTURE ->
+                                      ContextCompat.checkSelfPermission(
+                                          this,
+                                          Manifest.permission.RECORD_AUDIO
+                                      ) == PackageManager.PERMISSION_GRANTED
+
+                                  else -> false
+                              }
+
+                          }.toTypedArray()
+
+                      if (grantedResources.isNotEmpty()) {
+
+                          request.grant(grantedResources)
+
+                      } else {
+
+                          request.deny()
+
+                      }
+
+                      pendingWebPermissionRequest = null
+
+                      pendingWebResources = emptyArray()
+                  }
+              }
+
+              override fun onSaveInstanceState(outState: Bundle) {
+
+                  super.onSaveInstanceState(outState)
+
+                  webView.saveState(outState)
+              }
+
+              override fun onDestroy() {
+
+                  fileChooserCallback?.onReceiveValue(null)
+
+                  fileChooserCallback = null
+
+                  pendingWebPermissionRequest?.deny()
+
+                  pendingWebPermissionRequest = null
+
+                  try {
+                      connectivityManager.unregisterNetworkCallback(
+                          networkCallback
+                      )
+                  } catch (_: Exception) {
+                  }
+
+                  webView.apply {
+
+                      stopLoading()
+
+                      webChromeClient = null
+
+                      webViewClient = null
+
+                      destroy()
+                  }
+
+                  super.onDestroy()
+              }
+
+          }
+          EOF
+
+          # Replace package and URL placeholders safely.
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          path = Path(
+              "app/src/main/java/"
+              + os.environ["PKG_ID"].replace(".", "/")
+              + "/MainActivity.kt"
+          )
+
+          source = path.read_text()
+
+          source = source.replace(
+              "__PACKAGE_ID__",
+              os.environ["PKG_ID"]
+          )
+
+          source = source.replace(
+              "__APP_URL__",
+              os.environ["APP_URL"]
+          )
+
+          source = source.replace(
+              "__THEME_COLOR__",
+              os.environ["THEME_COLOR"]
+          )
+
+          path.write_text(source)
+          PY
+
+          # ProGuard configuration.
+          cat << 'EOF' > app/proguard-rules.pro
+          -keepattributes *Annotation*
+          -keepclassmembers class * {
+              @android.webkit.JavascriptInterface <methods>;
           }
           EOF
 
